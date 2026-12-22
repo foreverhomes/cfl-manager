@@ -127,8 +127,12 @@ class NHLStatsClient:
                 {
                     "limit": self.PAGE_SIZE,
                     "start": len(rows),
-                    "sort": "playerId",
-                    "cayenneExp": "seasonId={} and gameTypeId={}".format(season_id, self.REGULAR_SEASON),
+                    # NHL.com answers 400 without these flags, this sort form, or the season as a range.
+                    "sort": '[{"property":"playerId","direction":"ASC"}]',
+                    "isAggregate": "false",
+                    "isGame": "false",
+                    "cayenneExp": "gameTypeId={0} and seasonId<={1} and seasonId>={1}".format(
+                        self.REGULAR_SEASON, season_id),
                 },
             )
             page = data.get("data", [])

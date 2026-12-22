@@ -1271,6 +1271,28 @@ def test_the_player_sync_needs_only_the_calls_a_single_league_key_allows(conn):
     assert rows(conn, "SELECT fantrax_id, name FROM players") == [{"fantrax_id": "p1", "name": "Morgan Geekie"}]
 
 
+def test_an_nhl_report_longer_than_one_page_is_read_in_full(monkeypatch):
+    import requests
+    from urllib.parse import parse_qs, urlsplit
+    from cfl.clients import NHLStatsClient
+    players = [{"playerId": i} for i in range(150)]
+    asked = []
+
+    def send(self, request, **kwargs):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(request.url).query).items()}
+        asked.append((q["cayenneExp"], q["start"], q["limit"]))
+        start = int(q["start"])
+        reply = requests.Response()
+        reply.status_code = 200
+        reply._content = json.dumps({"data": players[start:start + int(q["limit"])], "total": 150}).encode()
+        return reply
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    assert NHLStatsClient().goalie_stats(20262027) == players
+    season = "gameTypeId=2 and seasonId<=20262027 and seasonId>=20262027"
+    assert asked == [(season, "0", "100"), (season, "100", "100")]
+
+
 def test_copy_database_replaces_every_table_and_numbers_new_sync_runs_after_the_old(conn, tmp_path):
     from cfl.db import copy_database, rows
     from cfl.sync import _logged
