@@ -47,6 +47,7 @@ class Settings:
     session_secret: Optional[str] = None        # signs the login cookie
     admin_emails: Tuple[str, ...] = ()          # always admins, so the admin can't be locked out
     on_vercel: bool = False                     # Vercel sets VERCEL=1 in every deployment
+    fantrax_token: Optional[str] = None         # Fantrax rejects every API call without one
 
     @property
     def database(self) -> Union[Path, str]:
@@ -80,4 +81,5 @@ def get_settings() -> Settings:
         session_secret=os.environ.get("CFL_SESSION_SECRET") or None,
         admin_emails=tuple(e.strip().lower() for e in os.environ.get("CFL_ADMIN_EMAILS", "").split(",") if e.strip()),
         on_vercel=bool(os.environ.get("VERCEL")),
+        fantrax_token=os.environ.get("FANTRAX_TOKEN") or None,
     )

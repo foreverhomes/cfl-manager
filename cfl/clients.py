@@ -18,10 +18,16 @@ class _Http:
         self.session.headers["User-Agent"] = USER_AGENT
 
     def get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        return self._request("GET", path, params=params)
+
+    def post(self, path: str, params: Dict[str, Any], body: Dict[str, Any]) -> Any:
+        return self._request("POST", path, params=params, json=body)
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         url = "{}/{}".format(self.base_url, path.lstrip("/"))
         for attempt in range(1, self.retries + 1):
             try:
-                resp = self.session.get(url, params=params, timeout=self.timeout)
+                resp = self.session.request(method, url, timeout=self.timeout, **kwargs)
                 if resp.status_code >= 500 or resp.status_code == 429:
                     raise requests.HTTPError("HTTP {}".format(resp.status_code), response=resp)
                 resp.raise_for_status()
@@ -61,38 +67,45 @@ def fetch_sheet_csv(source: str) -> str:
 
 
 class FantraxClient:
-    """Fantrax public REST API (https://www.fantrax.com/developer). No auth needed for league reads."""
+    """Fantrax public REST API (https://www.fantrax.com/developer). Every call needs an API key."""
 
-    def __init__(self, league_id: str):
+    def __init__(self, league_id: str, token: Optional[str]):
         self.league_id = league_id
+        self.token = token
         self.http = _Http("https://www.fantrax.com/fxea/general")
+
+    def _call(self, path: str, params: Dict[str, Any]) -> Any:
+        # The key goes in the body because request errors, URL included, are saved in sync_log.
+        # The rest goes in both: in a POST, Fantrax reads leagueId only from the URL and period only from the body.
+        data = self.http.post(path, params, {**params, "apiKey": self.token})
+        # Fantrax reports errors, a missing or invalid key included, with a 200.
+        if isinstance(data, dict) and "error" in data:
+            raise RuntimeError("Fantrax: {}".format(data["error"].get("message")))
+        return data
 
     def league_info(self, exclude_player_info: bool = False) -> Dict[str, Any]:
         params: Dict[str, Any] = {"leagueId": self.league_id}
         if exclude_player_info:
             params["excludePlayerInfo"] = "true"
-        return self.http.get("getLeagueInfo", params)
+        return self._call("getLeagueInfo", params)
 
     def team_rosters(self, period: Optional[int] = None) -> Dict[str, Any]:
         params: Dict[str, Any] = {"leagueId": self.league_id}
         if period is not None:
             params["period"] = period
-        return self.http.get("getTeamRosters", params)
+        return self._call("getTeamRosters", params)
 
     def standings(self) -> List[Dict[str, Any]]:
-        return self.http.get("getStandings", {"leagueId": self.league_id})
+        return self._call("getStandings", {"leagueId": self.league_id})
 
     def matchup_scores(self, period: Optional[int] = None) -> Dict[str, Any]:
         params: Dict[str, Any] = {"leagueId": self.league_id}
         if period is not None:
             params["period"] = period
-        return self.http.get("getMatchupScores", params)
+        return self._call("getMatchupScores", params)
 
     def player_ids(self, sport: str = "NHL") -> Dict[str, Dict[str, Any]]:
-        return self.http.get("getPlayerIds", {"sport": sport})
-
-    def adp(self, sport: str = "NHL") -> List[Dict[str, Any]]:
-        return self.http.get("getAdp", {"sport": sport})
+        return self._call("getPlayerIds", {"sport": sport})
 
 
 class NHLStatsClient:

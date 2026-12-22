@@ -145,7 +145,6 @@ def sync_league(conn: Connection, fx: FantraxClient) -> Dict[str, Any]:
 
 def sync_players(conn: Connection, fx: FantraxClient) -> Dict[str, Any]:
     ids = fx.player_ids("NHL")
-    adp = {a["id"]: a.get("ADP") for a in fx.adp("NHL")}
     records = []
     for pid, p in ids.items():
         if p.get("position") in TEAM_PSEUDO_POSITIONS:
@@ -161,11 +160,10 @@ def sync_players(conn: Connection, fx: FantraxClient) -> Dict[str, Any]:
             "position": p.get("position"),
             "rotowire_id": p.get("rotowireId"),
             "sportradar_id": p.get("sportRadarId"),
-            "adp": adp.get(pid),
         })
     with transaction(conn):
         upsert(conn, "players", records, ["fantrax_id"])
-    return {"players": len(records), "with_adp": sum(1 for r in records if r["adp"] is not None)}
+    return {"players": len(records)}
 
 
 def sync_rosters(conn: Connection, fx: FantraxClient, period: Optional[int] = None) -> Dict[str, Any]:
@@ -795,7 +793,7 @@ def sync_all(conn: Connection, settings: Settings, resources: Optional[Sequence[
     unknown = set(wanted) - set(RESOURCES)
     if unknown:
         raise ValueError("Unknown resources: {} (valid: {})".format(sorted(unknown), ", ".join(RESOURCES)))
-    fx = FantraxClient(settings.league_id)
+    fx = FantraxClient(settings.league_id, settings.fantrax_token)
     nhl = NHLStatsClient()
     steps = {
         "league": lambda: sync_league(conn, fx),

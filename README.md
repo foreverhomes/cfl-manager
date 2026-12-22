@@ -13,7 +13,7 @@ player, profiles every team by category, and ranks waiver and trade targets by w
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
-cp .env.example .env            # then set FANTRAX_MY_TEAM_ID (your team, for the CLI and local use)
+cp .env.example .env            # then set FANTRAX_TOKEN (see "Data sources") and FANTRAX_MY_TEAM_ID (your team, for the CLI and local use)
 .venv/bin/python -m cfl sync    # ~2s, writes data/league.db
 .venv/bin/python -m cfl teams   # find your team id for .env
 (cd frontend && npm ci && npm run build)   # the web app, into cfl/web/dist (Node 24)
@@ -113,9 +113,12 @@ with `.venv/bin/python` as above, or activate the venv once per terminal session
 
 | Source | What | Auth |
 |---|---|---|
-| Fantrax public API (`/fxea/general/*`) | league settings, scoring categories, teams, schedule, rosters, standings, weekly matchup category scores, player IDs/eligibility/ADP | none |
+| Fantrax public API (`/fxea/general/*`) | league settings, scoring categories, teams, schedule, rosters, standings, weekly matchup category scores, player IDs/eligibility | API key |
 | NHL.com stats API (`api.nhle.com/stats/rest`) | per-player season stats: G, A, Pt, +/-, PPP, SOG, Hits, Blocks; goalie W, GA, SA, saves, SO, TOI | none |
 | NHL.com schedule (`api-web.nhle.com/v1/schedule`) | every game day of the season, used to project daily lineups | none |
+
+Fantrax rejects every API call without a key. Request one at https://www.fantrax.com/developer and set
+it as `FANTRAX_TOKEN`. A single-league key is enough.
 
 The Fantrax public API has no per-player stats, and its internal stats endpoint needs a login for
 private leagues. So player stats come from NHL.com. They're linked to Fantrax IDs by name, with
@@ -312,6 +315,7 @@ the app and the CLI use that Postgres database instead. Nothing else changes.
    everything in `data/league.db`, contract edits and hand-entered birth dates included. It won't
    overwrite a database that already has data unless you add `--replace`.
 4. **Set the other variables** under **Settings > Environment Variables**, then redeploy:
+   - `FANTRAX_TOKEN`: your Fantrax API key. Without it, the site can't sync from Fantrax.
    - `FANTRAX_LEAGUE_ID`, if it isn't the default. Leave out `FANTRAX_MY_TEAM_ID`: on the site,
      everyone's team, yours included, is the one linked in the Admin tab.
    - `CFL_SALARY_SHEETS_JSON`: the contents of `salary_sheets.json`, which isn't in the repository.
