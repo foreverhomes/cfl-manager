@@ -1216,6 +1216,83 @@ def test_a_failed_sync_step_is_logged_and_the_next_one_still_runs(conn):
     assert [r["status"] for r in rows(conn, "SELECT status FROM sync_log ORDER BY id")] == ["error", "ok"]
 
 
+def test_a_fantrax_error_response_raises_instead_of_reading_as_an_empty_league(monkeypatch):
+    import requests
+    from cfl.clients import FantraxClient
+    reply = requests.Response()
+    reply.status_code = 200     # Fantrax reports a missing or invalid key with a 200
+    reply._content = b'{"error": {"code": "WARNING", "message": "This API requires an API key."}}'
+    monkeypatch.setattr(requests.Session, "send", lambda self, request, **kwargs: reply)
+
+    with pytest.raises(RuntimeError, match="This API requires an API key"):
+        FantraxClient(LEAGUE, None).league_info()
+
+
+def test_a_sync_sends_the_fantrax_token_in_the_request_body_and_not_the_url(conn, monkeypatch):
+    import requests
+    from cfl.config import get_settings
+    from cfl.sync import sync_all
+    sent = []
+    reply = requests.Response()
+    reply.status_code = 200
+    reply._content = b"[]"
+    monkeypatch.setattr(requests.Session, "send", lambda self, request, **kwargs: sent.append(request) or reply)
+    monkeypatch.setenv("FANTRAX_LEAGUE_ID", LEAGUE)
+    monkeypatch.setenv("FANTRAX_TOKEN", "test-token")
+
+    sync_all(conn, get_settings(), ["standings"])
+    assert [(r.method, r.url, json.loads(r.body)) for r in sent] == [
+        ("POST", "https://www.fantrax.com/fxea/general/getStandings?leagueId=" + LEAGUE,
+         {"leagueId": LEAGUE, "apiKey": "test-token"})]
+
+
+def test_a_past_period_is_requested_in_the_body_where_fantrax_reads_it(monkeypatch):
+    import requests
+    from cfl.clients import FantraxClient
+    sent = []
+    reply = requests.Response()
+    reply.status_code = 200
+    reply._content = b"{}"
+    monkeypatch.setattr(requests.Session, "send", lambda self, request, **kwargs: sent.append(request) or reply)
+
+    FantraxClient(LEAGUE, "test-token").matchup_scores(3)
+    assert json.loads(sent[0].body)["period"] == 3
+
+
+def test_the_player_sync_needs_only_the_calls_a_single_league_key_allows(conn):
+    from cfl.db import rows
+    from cfl.sync import sync_players
+
+    class SingleLeagueFantrax:
+        def player_ids(self, sport):
+            return {"p1": {"name": "Geekie, Morgan", "team": "BOS", "position": "C"}}
+
+    assert sync_players(conn, SingleLeagueFantrax()) == {"players": 1}
+    assert rows(conn, "SELECT fantrax_id, name FROM players") == [{"fantrax_id": "p1", "name": "Morgan Geekie"}]
+
+
+def test_an_nhl_report_longer_than_one_page_is_read_in_full(monkeypatch):
+    import requests
+    from urllib.parse import parse_qs, urlsplit
+    from cfl.clients import NHLStatsClient
+    players = [{"playerId": i} for i in range(150)]
+    asked = []
+
+    def send(self, request, **kwargs):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(request.url).query).items()}
+        asked.append((q["cayenneExp"], q["start"], q["limit"]))
+        start = int(q["start"])
+        reply = requests.Response()
+        reply.status_code = 200
+        reply._content = json.dumps({"data": players[start:start + int(q["limit"])], "total": 150}).encode()
+        return reply
+
+    monkeypatch.setattr(requests.Session, "send", send)
+    assert NHLStatsClient().goalie_stats(20262027) == players
+    season = "gameTypeId=2 and seasonId<=20262027 and seasonId>=20262027"
+    assert asked == [(season, "0", "100"), (season, "100", "100")]
+
+
 def test_copy_database_replaces_every_table_and_numbers_new_sync_runs_after_the_old(conn, tmp_path):
     from cfl.db import copy_database, rows
     from cfl.sync import _logged

@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS players (
     position        TEXT,               -- Fantrax primary position: C/LW/RW/D/G
     rotowire_id     INTEGER,
     sportradar_id   TEXT,
-    adp             REAL,
+    adp             REAL,               -- no longer synced: Fantrax needs a multiple-league key for it
     nhl_id          INTEGER,            -- matched NHL.com player id
     match_method    TEXT,
     birth_date      TEXT,               -- YYYY-MM-DD
